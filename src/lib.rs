@@ -336,6 +336,17 @@ fn permission_node(sub: &str) -> Option<String> {
         .then(|| format!("chunky.command.{sub}"))
 }
 
+/// The node a usage asks, `None` for a usage the node does not decide by itself: the bare `chunky` (help) asks the
+/// root node `chunky.command`, a subcommand usage its own node, and the hidden-word usage (`border`, `limit`,
+/// `debug`) stays ungated because its word picks the node, which `player_command` asks.
+fn usage_node(usage: &str) -> Option<String> {
+    match usage.split(' ').nth(1) {
+        None => Some(ROOT_NODE.to_string()),
+        Some(w) if w.starts_with('<') || w.starts_with('[') => None,
+        Some(w) => permission_node(w),
+    }
+}
+
 /// A typed Boolean node by name; every name used here is declared in `permission_gather_nodes`.
 fn typed(name: &str) -> PermissionNode {
     PermissionNode::new(name, PermissionValueType::Boolean)
@@ -511,8 +522,7 @@ impl Hooks for Mod {
 
     fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         for usage in usages() {
-            let sub = usage.split(' ').nth(1).filter(|w| !w.starts_with('<') && !w.starts_with('['));
-            if sub.and_then(permission_node).is_some() {
+            if usage_node(&usage).is_some() {
                 continue;
             }
             for label in ["chunky", "cy"] {
@@ -524,10 +534,10 @@ impl Hooks for Mod {
     fn register_node_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterNodeCommandsEvent<'_>) {
         // Each subcommand path carries Chunky's node (`chunky.command.start`), as Brigadier's requires on that
         // literal: a permissions mod can hand one subcommand to a non-operator; level 2 decides when none answers.
-        // The bare `/chunky` (help) has no node, so it does not gate the subcommands.
+        // The bare `/chunky` (help) asks the root node `chunky.command`; that path is its own, so it does not gate
+        // the subcommands. Only the hidden-word usage has no node here (`player_command` asks it).
         for usage in usages() {
-            let sub = usage.split(' ').nth(1).filter(|w| !w.starts_with('<') && !w.starts_with('['));
-            let Some(node) = sub.and_then(permission_node) else {
+            let Some(node) = usage_node(&usage) else {
                 continue;
             };
             // plugin.yml gives Chunky the alias `cy`: the same usages under that label.
@@ -542,8 +552,8 @@ impl Hooks for Mod {
     fn player_commands_sent(&self, host: &mut dyn ServerHost, event: &mut PlayerCommandsSentEvent<'_>) {
         let may = match host.player(event.player) {
             Some(p) => {
-                p.permission_level(&*host).unwrap_or(0) >= LEVEL
-                    || p.permission_bool(host, &typed(ROOT_NODE)).unwrap_or(false)
+                // The root node defaults to the operator level, so the node answers for operators too.
+                p.permission_bool(host, &typed(ROOT_NODE)).unwrap_or(false)
                     || SUBS.iter().any(|s| {
                         p.permission_bool(host, &typed(&format!("chunky.command.{s}"))).unwrap_or(false)
                     })
@@ -1162,6 +1172,17 @@ mod tree_tests {
         assert!(Hidden.suggest(None, "").is_empty());
         // `trim abort` is a world word that the engine reads.
         assert!(Words(world_words).parse("abort").is_ok());
+    }
+
+    #[test]
+    fn the_bare_help_usage_asks_the_root_node() {
+        assert_eq!(usage_node("chunky").as_deref(), Some(ROOT_NODE));
+        assert_eq!(usage_node("chunky start <world:chunky:world>").as_deref(), Some("chunky.command.start"));
+        assert_eq!(usage_node("chunky <hidden:chunky:hidden> [rest:text]"), None);
+        // Every usage but the hidden-word one is gated by a node.
+        for usage in usages() {
+            assert_eq!(usage_node(&usage).is_none(), usage.starts_with("chunky <hidden"), "{usage}");
+        }
     }
 
     #[test]
