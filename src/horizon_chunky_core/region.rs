@@ -177,9 +177,10 @@ pub fn nbt_has(nbt: &[u8], kind: u8, name: &str) -> bool {
     find_tag(nbt, kind, name).is_some()
 }
 
-/// Is the chunk's record fully generated (`Status` `minecraft:full`)? None when it can't be told.
+/// Is the chunk's record fully generated (`status`, before 26.4 `Status`, `minecraft:full`)? None when it can't be told.
 pub fn is_full(nbt: &[u8]) -> Option<bool> {
-    let s = nbt_string(nbt, "Status")?;
+    // 26.4 saves the key as `status`; chunks of 26.3 and older keep `Status` until the game rewrites them.
+    let s = nbt_string(nbt, "status").or_else(|| nbt_string(nbt, "Status"))?;
     Some(s == "minecraft:full" || s == "full")
 }
 
