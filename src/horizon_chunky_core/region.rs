@@ -180,7 +180,8 @@ pub fn nbt_has(nbt: &[u8], kind: u8, name: &str) -> bool {
 /// Is the chunk's record fully generated (`status`, before 26.4 `Status`, `minecraft:full`)? None when it can't be told.
 pub fn is_full(nbt: &[u8]) -> Option<bool> {
     // 26.4 saves the key as `status`; chunks of 26.3 and older keep `Status` until the game rewrites them.
-    let s = nbt_string(nbt, "status").or_else(|| nbt_string(nbt, "Status"))?;
+    // A chunk upgraded from 26.3 stands at `noise_biomes` until it is loaded; what it was is its `retrogen` target.
+    let s = nbt_string(nbt, "target_status").or_else(|| nbt_string(nbt, "status")).or_else(|| nbt_string(nbt, "Status"))?;
     Some(s == "minecraft:full" || s == "full")
 }
 
